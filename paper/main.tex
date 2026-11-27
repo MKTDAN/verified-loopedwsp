@@ -1,0 +1,257 @@
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{hyperref}
+\usepackage[capitalise]{cleveref}
+\usepackage{listings}
+
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}[theorem]{Lemma}
+\newtheorem{definition}[theorem]{Definition}
+
+\title{Machine-Checked Size Generalization for an LLM-Written Looped Transformer}
+\author{Daniel Alvarez Mart\'inez \\
+  \small\href{mailto:ednial.zavlare@gmail.com}{\texttt{ednial.zavlare@gmail.com}} \\
+  \small\href{https://ednialzavlare.com}{ednialzavlare.com}
+  \enspace\textbar\enspace\href{https://mktdan.com}{mktdan.com} \\
+  \small GitHub \href{https://github.com/ednialzavlare}{\texttt{@ednialzavlare}}}
+\date{DRAFT --- \today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Looped weight-space programming~\cite{loopedwsp} showed that a frontier LLM can hand-write a single looped transformer
+block (19{,}936 weights, 922 non-zero) that solves 100\% of Maze-Hard and keeps working on mazes eleven times larger
+than any it was checked on. That claim of size generalization is empirical: it rests on runs up to $100\times100$.
+We give a machine-checked proof in Lean~4~\cite{lean4} that the real-arithmetic model solves every square maze
+with one start, one reachable goal, and size supported by the published embedding ($n\le128$), with softmax over all
+$n^2$ cells. After the $2n^2$ loops LoopedWSP runs, every cell's readout strictly prefers the right token, and
+the cells marked as path form a shortest path from start to goal. The proof has three layers:
+(A) the mod-3 breadth-first wave is correct on arbitrary graphs;
+(B) one loop of the published weights performs one step of that wave, of the pointers and of the path;
+(C) induction over loops, plus a robustness lemma: the MLP removes softmax leakage \emph{exactly}, so the
+real-number run equals an exact integer run at every loop.
+The looped block itself is proved correct for every $n$ with $n^2\le2^{90}$, given its position encoding.
+Everything checks with no \texttt{sorry} and only Lean's standard axioms.
+Floating point is not modelled. We treat the query weights as exact multiples of $100\sqrt8$, of which the
+published float64 values are roundings.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+Looped weight-space programming asks a language model to specify the weights of a transformer block directly.
+For the maze task, the same block is reused at every iteration. This lets the network spend more steps on
+larger inputs without changing its parameters. The LoopedWSP authors report success on all test mazes in their
+Maze-Hard evaluation and on 40 generated $100\times100$ mazes~\cite{loopedwsp}. We ask whether the same block
+solves every reachable instance that its published embedding can represent.
+
+We prove that the network's readout identifies a shortest path after $2n^2$ loops for every eligible
+$n\times n$ maze with $n\le128$. The proof connects a graph algorithm to the weights in three steps.
+First, a breadth-first wave from the goal assigns distances modulo three, and each reached cell can select
+a neighbour one step closer to the goal using only those residues. Second, we show that the MLP implements
+the wave, pointer and path updates when attention supplies the intended neighbour values. Third, we bound
+the error that real softmax introduces into the scratch coordinates and prove that the MLP removes it
+exactly. This recovers the discrete algorithm's state after every loop, so the proof needs no bound on
+accumulated error.
+
+\section{Background}
+\label{sec:background}
+\paragraph{Looped weight-space programming.} The maze block stores 35 numbers per cell: position, cell type,
+distance mod 3 (one-hot), a 4-way pointer, a path flag and 20 scratch values. Four attention heads read the
+neighbour below, left, right and above; an 86-neuron ReLU MLP updates the state; there is no normalization.
+The block is applied $2n^2$ times on an $n\times n$ maze~\cite{loopedwsp}.
+\paragraph{Lean, Mathlib and TorchLean.}
+Lean~4 checks the graph and integer arguments and the refinement connecting them to the network~\cite{lean4}.
+Mathlib provides the real numbers, finite sums and exponential inequalities used to bound the softmax
+weights~\cite{mathlib}. TorchLean formalizes neural network operations and rounding semantics in
+Lean~\cite{torchlean}. The proof here defines the block directly over the reals. Extending it to the
+published float64 implementation would require modelling the rounding of the operations in its forward pass.
+
+\section{The proof}
+\label{sec:proof}
+\subsection{Layer A: the abstract wave}
+\begin{definition}[Wave]
+For a graph with adjacency $\mathit{adj}$, open cells $\mathit{ok}$ and goal $g$:
+$V_0 = \{g\}$ and $V_{t+1} = V_t \cup \{v : \mathit{ok}(v) \wedge \exists u \in V_t,\ \mathit{adj}(u,v)\}$.
+\end{definition}
+\begin{theorem}[\texttt{wave\_iff\_reach}]
+$v \in V_t$ iff $v$ is reachable from $g$ through open cells in at most $t$ moves.
+\end{theorem}
+\begin{lemma}[\texttt{mod3\_pointer}]
+If $|a-b|\le 1$ then $(a+1)\bmod 3 = b \bmod 3 \iff a+1=b$.
+\end{lemma}
+The lemma is why three bits per cell suffice at every maze size.
+
+\subsection{Layer B: one loop refines one wave step}
+\paragraph{Structure read from the weights} (\texttt{python/structure.py}).
+\begin{itemize}
+  \item Coordinate 0 is a constant 1, coordinates 1--3 hold row, column and $r^2+c^2$, and 4--6 hold the cell
+        type.
+  \item Coordinates 7--9 hold the one-hot distance mod 3, 10--13 the pointer (D, L, R, U) and 14 the path flag.
+  \item Coordinates 15--34 are scratch: 4 neighbours $\times$ 5 copied values.
+  \item All MLP weights are small integers ($W_1\in\{-8,-2,-1,1,2\}$, $W_2\in\{\pm1\}$) and the biases are
+        half-integers. Value and output weights are $0/1$. The query entries are $\pm200\sqrt8$ and
+        $-100\sqrt8$, and the key entries are $1$.
+\end{itemize}
+For binary inputs the MLP pre-activations are small dyadic rationals. They are exactly representable in
+float64.
+
+\paragraph{The MLP, exactly (machine-checked).} Doubling the pre-activations makes the MLP all-integer:
+$2(h+\mathrm{MLP}(h)) = 2h + \sum_j W_2[j]\,\mathrm{relu}(2(hW_1)_j + 2b_{1,j})$.
+\texttt{Weights.lean} is generated from \texttt{maze.npz}, and the generator checks that the round trip is exact.
+For each output coordinate, \texttt{MlpSpec.lean} proves a closed form that holds for \emph{every} $0/1$ input,
+not only reachable states. Each proof is \texttt{simp} followed by \texttt{omega}.
+\begin{itemize}
+  \item \emph{Wave} (\texttt{mlp\_m0..2}): an open cell with no label, next to a cell labelled $i-1 \bmod 3$, gets
+        label $i$; every other cell keeps its label.
+  \item \emph{Pointers} (\texttt{mlp\_ptrD..U}): recomputed from scratch on every loop. A pointer is set toward the
+        first neighbour, in D, L, R, U order, whose label is one less.
+  \item \emph{Path} (\texttt{mlp\_path}): a cell joins the path when a neighbour on the path points at it.
+  \item \emph{Absorption} (\texttt{mlp\_scratch\_cleared}): all 20 scratch coordinates are reset to exactly $0$,
+        for any integer input, by neuron pairs computing $x-\mathrm{relu}(x)+\mathrm{relu}(-x)$.
+\end{itemize}
+In the 19 pairs that implement the updates, pre-activations at integer inputs are odd multiples of
+$\tfrac12$. Layer C uses their distance of at least $\tfrac12$ from a ReLU kink to show that the MLP
+absorbs softmax leakage exactly.
+
+\paragraph{The wave step (machine-checked).} \texttt{Wave.lean} defines $\mathrm{Label}(t,v,i)$: $v$ was first
+reached at a loop $s\le t$ with $s\equiv i \pmod 3$. It then proves \texttt{wave\_step}: if the network's bits
+encode $\mathrm{Label}(t,\cdot,\cdot)$, the update computed by the MLP makes them encode
+$\mathrm{Label}(t+1,\cdot,\cdot)$, on any graph. The key fact is a frontier lemma: every reached neighbour of an
+open, unreached cell was first reached on the most recent loop. A single residue mod 3 is therefore
+unambiguous. \texttt{mlp\_is\_modStep} connects this update to the published weights, under the hypothesis that
+each attention head delivers its neighbour's bits exactly.
+
+\paragraph{Hard attention (machine-checked).} Every published query weight is $100\sqrt8$ times an integer and
+every key weight is an integer. With $d_k=8$, the score $q\cdot k/\sqrt{d_k}$ is therefore exactly $100$ times an
+integer bilinear form, which the exporter writes to \texttt{Weights.lean}.
+\texttt{headScore\_eq} proves that the integer bilinear form for head $k$ of a cell at $(r,c)$ is
+$2ax+2by-x^2-y^2$, where $(a,b)$ is the neighbour below, left, right or above. The form is minus the
+squared distance to the target plus a constant, and the real attention score scales it by $100$.
+\texttt{attention\_gap} proves that on an $n\times n$ grid the target clamped to the grid wins, and every other
+cell scores at least $100$ lower. On the border the clamped target is the cell itself
+(\texttt{winner\_is\_neighbour\_or\_self}), and reading oneself is harmless.
+Over the reals (Mathlib), \texttt{softmax\_le\_of\_gap} and \texttt{softmax\_winner\_ge} turn a gap $G$ into
+off-target weight at most $e^{-G}$ and winner weight at least $1-(N-1)e^{-G}$.
+\texttt{maze\_attention\_off\_target} applies this to the published heads.
+
+\paragraph{Pointers (machine-checked).} \texttt{ptr\_correct}: for a cell first reached at loop $s\ge1$, the
+pointer update computed by the published MLP (\texttt{mlp\_is\_ptrStep}) sets exactly the pointer toward the first
+neighbour, in D, L, R, U order, that was first reached at loop $s-1$. That neighbour is one step closer to the goal.
+The proof uses only that the neighbour relation is symmetric, so adjacent cells are reached at most one loop
+apart.
+
+\paragraph{Empirical refinement} (\texttt{python/refinement\_check.py}).
+On 20 random mazes ($7\times7$ to $13\times13$), after every loop $t$ the network's visited set is exactly
+$\{c : \mathrm{dist}(c)\le t+1\}$ and its one-hot equals $\mathrm{dist}(c)\bmod 3$. The scratch coordinates are
+exactly zero after every loop, and every final pointer selects the first neighbour (D, L, R, U order) that is one
+step closer. This matches \texttt{Visited} in Layer A with a constant index shift of one.
+
+\subsection{Layer C: induction over loops}
+\texttt{Path.lean} runs the three updates computed by the MLP: labels, pointers, and the path rule of
+\texttt{mlp\_path}. Initially only the goal is labelled, only the start is on the path, and no pointer is set.
+\texttt{path\_correct}: if the start is first reached at loop $d$, then after any $T\ge 2d+1$ loops the path bits
+are exactly the cells of the chain from the start that follows the pointers. That chain has one cell per index,
+consecutive cells are adjacent, the $i$-th cell is first reached at loop $d-i$, and the chain ends at the goal
+after $d$ steps, so it is a shortest path. The proof shows that the path stays a prefix of the chain and grows
+by one cell per loop once the pointers along it are set. Pointers are set one loop after their cell is reached,
+which is the source of the bound $2d+1$.
+\texttt{first\_lt\_card} gives $d<|V|$ on any finite graph: a loop that adds no cell freezes the wave. On an
+$n\times n$ maze, therefore, $2d+1\le 2n^2$, which is the loop count LoopedWSP uses. \texttt{grid\_path\_correct}
+instantiates everything on the concrete grid, where each head reads the cell selected by \texttt{attention\_gap}.
+It proves, rather than assumes, the three grid facts used: symmetry, that the opposite head reads back, and that
+distinct heads read distinct cells.
+
+\paragraph{The whole state (machine-checked).} \texttt{net\_step} (\texttt{Network.lean}) assembles the
+per-coordinate theorems. With exact attention, the published MLP maps the post-attention state of a cell, in
+all 35 coordinates, to the next state: labels by the wave, pointers and path by their updates, position and cell
+type unchanged, scratch emptied.
+
+\paragraph{Real softmax, exactly (machine-checked).} Real attention is not one-hot. It delivers each neighbour
+value plus an error of at most $(n^2-1)e^{-100}$ (\texttt{attn\_close}), and only into the scratch slots
+(\texttt{attnR\_eq}, from the published $W_v$ and $W_o$).
+\texttt{robust\_step} (\texttt{Robust.lean}) shows that the published MLP over $\mathbb R$ returns \emph{exactly}
+the integer result whenever the input is an integer state plus a scratch-only error of size at most $1/128$.
+The MLP consists of 19 neuron pairs and 24 clean-up pairs (20 on the scratch, 4 on the pointers) (\texttt{mazeBlocks\_flatten}).
+\begin{itemize}
+  \item In each neuron pair, every input weight is even and the doubled bias is $3 \bmod 4$. Its pre-activation
+        is therefore an odd multiple of $\tfrac12$ outside $(0,1)$, and a perturbation below $\tfrac12$ moves both
+        neurons without crossing a kink.
+  \item Each clean-up pair computes $\mathrm{relu}(x)-\mathrm{relu}(-x)=x$ and erases its scratch slot, error
+        included.
+\end{itemize}
+Since $e^{-100}\le2^{-100}$, the error bound holds whenever $n^2\le2^{90}$. Induction then gives equality of
+the real and integer states at every loop (\texttt{real\_run\_eq\_ideal} in \texttt{RealGrid.lean}).
+
+\paragraph{Main theorem.} The theorem \texttt{published\_net\_solves\_maze} in \texttt{Final.lean} covers
+$n\times n$ mazes with $n\le128$, one start and one reachable goal, encoded by the published embedding tables.
+After $2n^2$ real-number loops, in every cell the logit of the expected token is strictly larger than every
+other logit. The expected token is \texttt{\#} on walls, \texttt{S} and \texttt{G} on start and goal,
+\texttt{o} exactly on the shortest path of Layer~C, and blank elsewhere.
+
+\section{Numerical exactness of the published weights}
+\label{sec:exact}
+\begin{table}[h]
+\centering
+\begin{tabular}{rrrrr}
+\toprule
+$n$ & loops & non-integer states & min.\ score gap & $\max|h|$ \\
+\midrule
+7  & 98  & 0 & 100.0 & 72 \\
+9  & 162 & 0 & 100.0 & 128 \\
+11 & 242 & 0 & 100.0 & 200 \\
+15 & 450 & 0 & 100.0 & 392 \\
+\bottomrule
+\end{tabular}
+\caption{Produced by \texttt{python/check\_exactness.py} (3 random mazes per size, all solved correctly). Softmax
+rows are \emph{not} exactly one-hot in float64 (off-target mass $\approx e^{-100}$), yet the state after every
+full loop is exactly integral: the residual stream absorbs the perturbation. Over the reals this is proved
+(\texttt{robust\_step}); for float64 it is measured here.}
+\label{tab:exact}
+\end{table}
+
+\section{Limitations}
+\label{sec:limits}
+The result covers one network and one task with a known algorithm. It says nothing about learned or fuzzy
+behaviour.
+\begin{itemize}
+  \item \emph{Real, not float.} The proof uses exact real arithmetic, and the query weights are taken as exact
+        multiples of $100\sqrt8$; the published float64 entries are roundings of these. The float64 run is
+        measured (\cref{tab:exact}), not proved. The natural route is an IEEE-754 model such as
+        TorchLean's~\cite{torchlean}, together with the $\tfrac12$ margin above.
+  \item \emph{Size.} The published embedding tables have 128 rows, so the end-to-end theorem covers
+        $n\le128$. The looped block is proved for $n^2\le2^{90}$ given the position encoding $(1,r,c,r^2+c^2)$.
+  \item \emph{Trust base.} The Lean statement of the network (\texttt{Weights.lean}) is generated from the
+        published \texttt{maze.npz} by a Python exporter. The exporter checks the round trip, but the link between
+        the file and the Lean definitions is trusted, as is our transcription of the forward pass (residual
+        attention, then residual MLP, no normalization).
+\end{itemize}
+
+\section{Related work}
+Closest to this work, Huang~\cite{huang2026verified} proves in Lean~4 that seven
+LLM-written transformers are correct on every input of a \emph{fixed finite} domain (for example five-digit
+addition), over the reals, with bounded softmax leakage. Floating point is measured there, not proved. We differ
+in three ways. First, the network is looped, and the theorem is parameterized by maze size up to the embedding
+limit. Second, the theorem rests on an abstract algorithm proved once on arbitrary graphs (Layer~A). Third, the
+MLP's exact absorption of softmax leakage makes the result hold at every loop rather than up to an accumulated
+error. Gross~\cite{gross2026wsppolicies} uses probabilistic model checking to verify LLM-written policies
+against requirements on Markov decision processes. Tracr compiles programs written in RASP into transformer
+weights~\cite{tracr,rasp}. Bansal et al.\ study size extrapolation in trained recurrent networks, including
+maze solving~\cite{bansal2022}. HRM and TRM use recurrent computation for reasoning tasks~\cite{hrm,trm}.
+
+\section*{Acknowledgments}
+Claude Opus 5.5 assisted with the Lean formalization and initial manuscript.
+GPT-6.2 Sol assisted with reproduction checks, manuscript revision, and preparation of the public artifact.
+
+\section*{Reproducibility}
+The \href{https://github.com/ednialzavlare/verified-loopedwsp}{Verified LoopedWSP repository}
+contains the code and build instructions. Run \texttt{lake build} in \texttt{lean/} to check the proofs.
+The script \texttt{reproduce.ps1} regenerates the numerical evidence using the MIT-licensed weights
+released by Elsayed et al.~\cite{loopedwsp}.
+
+\label{sec:status}
+\bibliographystyle{plain}
+\bibliography{refs}
+\end{document}
