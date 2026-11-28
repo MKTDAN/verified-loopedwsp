@@ -132,9 +132,11 @@ open, unreached cell was first reached on the most recent loop. A single residue
 unambiguous. \texttt{mlp\_is\_modStep} connects this update to the published weights, under the hypothesis that
 each attention head delivers its neighbour's bits exactly.
 
-\paragraph{Hard attention (machine-checked).} Every published query weight is $100\sqrt8$ times an integer and
-every key weight is an integer. With $d_k=8$, the score $q\cdot k/\sqrt{d_k}$ is therefore exactly $100$ times an
-integer bilinear form, which the exporter writes to \texttt{Weights.lean}.
+\paragraph{Hard attention (machine-checked).} Every published query weight is the binary64 rounding of
+$100\sqrt8$ times an integer, and every key weight is an integer. The exact-arithmetic model reads the query
+weights as the exact multiples of $100\sqrt8$ (the integers are written to \texttt{Weights.lean}); the stored
+roundings are covered by the float64 theorems of \cref{sec:float}. With $d_k=8$, the model's score
+$q\cdot k/\sqrt{d_k}$ is then exactly $100$ times an integer bilinear form.
 \texttt{headScore\_eq} proves that the integer bilinear form for head $k$ of a cell at $(r,c)$ is
 $2ax+2by-x^2-y^2$, where $(a,b)$ is the neighbour below, left, right or above. The form is minus the
 squared distance to the target plus a constant, and the real attention score scales it by $100$.
@@ -248,9 +250,9 @@ half-integers and values below a small bound equals the exact total when that to
 and stays small when it is zero. With a 99-point gap, the winning key's weight is exactly $1$
 and the other weights are below $2^{-130}$ (\texttt{softmaxF\_onehot}). A scratch slot then holds
 the copied bit exactly when it is $1$, and a value below $2^{-115}$ when it is $0$
-(\texttt{float\_attn\_step}). Every neuron that reads a scratch slot has a half-integer bias,
-which absorbs that value, and the clean-up neurons write back exactly $-x$, so the residual
-addition returns $0$ (\texttt{float\_mlp\_step}). By induction, the float64 run equals the ideal
+(\texttt{float\_attn\_step}). Every neuron that reads a scratch slot either has a half-integer
+bias, which absorbs that value, or is a clean-up neuron with bias $0$ that writes back exactly $-x$,
+so the residual addition returns $0$ (\texttt{float\_mlp\_step}). By induction, the float64 run equals the ideal
 integer run at every loop (\texttt{float\_run\_eq\_ideal}). The float64 embedding and readout are
 exact on these values, so \texttt{float\_net\_solves\_maze} and \texttt{float\_net\_unreachable}
 follow from the exact-arithmetic theorems. Both use only Lean's standard axioms.

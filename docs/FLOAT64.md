@@ -38,8 +38,9 @@ every loop of sampled mazes:
    and the winner's weight is exactly `1.0`; the others are tiny, not zero (`softmaxF_onehot`).
 2. **Leakage survives only as tiny values.** The weighted sum is `1 · v_winner` plus tiny terms: exactly `1` when
    the copied bit is `1`, a float below `2^-115` when it is `0` (`attnValF`, `float_attn_step`).
-3. **Half-integer biases absorb the tiny values.** Every neuron that reads a scratch slot has a bias in
-   `{-3.5, ..., -0.5}`, so its pre-activation rounds to the exact ideal half-integer (`preF_exact`).
+3. **Half-integer biases absorb the tiny values.** Every neuron that reads a scratch slot either has a bias in
+   `{-3.5, ..., -0.5}`, so its pre-activation rounds to the exact ideal half-integer (`preF_exact`), or is one of
+   the bias-`0` clean-up neurons below.
 4. **Clean-up neurons erase them.** Each scratch slot is read by a pair of bias-`0` neurons with weights `±1`
    that write `-x` back; in floating point `x + (-x) = 0` exactly (`outF_scratch`).
 
@@ -55,6 +56,23 @@ half-integers and tiny values equals the exact total when it is nonzero, and sta
 | `FloatAttn.lean` | sparse products (`FCol`), `ExpModel`, float softmax (`SoftmaxF`), `ScoreBound`, `AttnF`, `float_attn_step` |
 | `FloatRun.lean` | one float loop (`BlockF`), float embedding (`EmbF`), `float_run_eq_ideal`, the two end-to-end theorems |
 
+## Consistency of the assumptions
+
+Lean does not prove that some `rnd`, `fexp` and score computation satisfy all three hypotheses at once. If they
+could not, the float64 theorems would hold vacuously. The argument that they can is on paper:
+
+- IEEE 754 binary64 round-to-nearest-even, extended to all reals by saturating on overflow, satisfies each field
+  of `RoundModel` on its stated range (`exact_half` needs at most 43 significand bits; `absorb` has half-spacing
+  at least `2^-55 > 2^-60` around any nonzero half-integer up to `2^41`; `rel` is the standard bound, and the
+  `2^-1021` term covers subnormal rounding and flush-to-zero). `rnd : ℝ → ℝ` does not represent infinities or
+  NaN, so these are facts about the finite (saturated) extension.
+- `fexp := rnd ∘ exp` satisfies `ExpModel`. A real `exp` routine need not be correctly rounded; the only exact
+  requirement, `exp(0) = 1`, holds for NumPy's `exp` in our tests but is not established for every code path.
+- The exact-score relation satisfies `ScoreBound`, and every `FSum`, `FCol` and `SoftmaxF` has a witness.
+
+An independent check of the upstream runner at side 128 (45 query rows, 4 heads, all 16,384 keys) found a score
+error below `2e-9`, well inside `1/2`.
+
 ## What remains
 
 | Item | Effect |
@@ -62,5 +80,6 @@ half-integers and tiny values equals the exact total when it is nonzero, and sta
 | Prove `ScoreBound` in Lean instead of Python | removes Python from the float64 argument |
 | Derive `RoundModel` from a concrete definition of binary64 rounding | removes the IEEE facts from the assumptions and shows they are consistent |
 | Model a specific `exp` implementation | replaces `ExpModel` with a proof |
+| A Lean witness for `RoundModel` (a concrete rounding function) | proves in Lean that the float64 theorems are not vacuous |
 
 The trust base of the exact theorems (the exporter and the forward-pass transcription) applies here too.

@@ -16,14 +16,15 @@ float64.
 **Main theorem** (`published_net_solves_maze`, `lean/VerifiedLoopedWSP/Final.lean`). Take any `n × n` maze with
 `n ≤ 128`, one start, one goal and a reachable start, encoded by the published embedding tables. The published
 block runs over the reals, with genuine softmax attention over all `n²` cells, for the `2n²` loops LoopedWSP
-uses. Then every cell's readout strictly prefers the right token: `#` on walls, `S`/`G` on start and goal, `o`
+uses. Here the query weights are the exact multiples of `100·√8` that the published float64 values round; the
+published values themselves are covered by the float64 theorems below. Then every cell's readout strictly prefers the right token: `#` on walls, `S`/`G` on start and goal, `o`
 exactly on a shortest path from start to goal, and blank elsewhere. No `sorry`; only Lean's standard axioms
 (`propext`, `Classical.choice`, `Quot.sound`).
 
 **Unreachable start** (`published_net_unreachable`, `lean/VerifiedLoopedWSP/Unreachable.lean`). Same setting, but
 the start cannot be reached from the goal. Then every cell's readout strictly prefers its input character: the
-output is the input maze, with no `o` anywhere. Together, the two theorems cover every maze with one start and one
-goal in the network's input format.
+output is the input maze, with no `o` anywhere. Together, the two theorems cover every maze written in the
+characters `# SG` with one start and one goal.
 
 **Float64** (`float_net_solves_maze`, `float_net_unreachable`, `lean/VerifiedLoopedWSP/FloatRun.lean`). The same
 two conclusions for every float64 run of the network as the upstream runner computes it: embedding, `2n²` loops of
@@ -46,7 +47,8 @@ and for every float64 run under the assumptions below. Lean checks every step; o
      definition of binary64.
    - `ExpModel`: `exp(0) = 1` exactly, `0 ≤ exp(x) ≤ 2^-130` for `x ≤ -98`, and `exp` returns floats. This
      holds for any reasonable `exp` (the true value is below `2^-141`).
-   - `ScoreBound`: the attention scores the runner computes are within `1/2` of the exact scores. The query weights
+   - `ScoreBound`: the attention scores the runner computes are within `1/2` of the exact scores (`scoreSem` is
+     left abstract: Lean does not model how the runner computes the scores). The query weights
      are roundings of multiples of `100·√8`, so the scores are not exact. `python/score_roundoff.py` bounds the
      error by `1e-7` for every pair of cells through side 128, under a binary64 model with any summation order and
      fused multiply-add. That bound is checked by Python, not by Lean.
@@ -210,6 +212,10 @@ git clone https://github.com/mbzuai-oryx/LoopedWSP ../vendor/LoopedWSP
 git -C ../vendor/LoopedWSP checkout 2752cd9f2d2e1e3e30e6686b3dbc23d8bcab875c
 pwsh scripts/reproduce.ps1
 ```
+
+On Windows, clone into a short path (for example `C:\vlw`) or enable long paths: Mathlib's build files nest
+deeply, and with the default 260-character limit the cache fails to unpack ("The system cannot find the path
+specified").
 
 Pass `-SkipMathlibCache` to use an already populated Mathlib cache without fetching it again.
 The script builds the paper when `latexmk` is available. You can also compile it with
