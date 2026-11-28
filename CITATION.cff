@@ -9,4 +9,6 @@ authors:
     given-names: "Benjamín"
 repository-code: "https://github.com/MKTDAN/verified-loopedwsp"
 license: MIT
+version: "1.0"
+date-released: "2026-11-28"
 abstract: "Lean 4 formalization of shortest-path correctness for the LoopedWSP maze transformer, in exact real arithmetic and in float64 under stated rounding assumptions."
