@@ -19,8 +19,8 @@ Los experimentos de NumPy aportan evidencia adicional sobre la ejecución en flo
 
 1. **Verificar el artefacto de publicación.** Ejecutar `pwsh scripts/reproduce.ps1` y revisar el PDF.
    El build de Lean comprueba automáticamente la lista de axiomas del teorema principal.
-   Antes de etiquetar el release, comprobar el resultado del workflow de reproducción en GitHub
-   Actions, que instala las dependencias a partir de un checkout nuevo.
+   El proyecto no usa CI (GitHub Actions) para no generar costos: la reproducción se hace en local.
+   Antes de etiquetar el release, conviene ejecutarla una vez desde un clon nuevo del repositorio.
 2. **Repositorio público en GitHub** con:
    - licencia MIT;
    - `CITATION.cff`;

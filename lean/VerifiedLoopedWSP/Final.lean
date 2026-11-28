@@ -205,14 +205,14 @@ theorem published_net_solves_maze (hn : n ≤ 128) (hch : ∀ v, ch v < 4)
         (pathSeq (wallOf n ch) (gridNb n) S (initM g) (2 * n * n) v : ℝ) ≤ 1 := by
       rcases hpbin with h | h <;> simp [h]
     simp [hv, wallOf, startOf, goalOf] at hne ⊢
-    rcases (by omega : tok = 0 ∨ tok = 1 ∨ tok = 3 ∨ tok = 4) with rfl | rfl | rfl | rfl <;> simp <;>
-      linarith [hpb.1, hpb.2]
+    rcases (by omega : tok = 0 ∨ tok = 1 ∨ tok = 3 ∨ tok = 4) with rfl | rfl | rfl | rfl <;> simp
+    linarith [hpb.1, hpb.2]
   · have hpb : (0 : ℝ) ≤ (pathSeq (wallOf n ch) (gridNb n) S (initM g) (2 * n * n) v : ℝ) ∧
         (pathSeq (wallOf n ch) (gridNb n) S (initM g) (2 * n * n) v : ℝ) ≤ 1 := by
       rcases hpbin with h | h <;> simp [h]
     simp [hv, wallOf, startOf, goalOf] at hne ⊢
-    rcases (by omega : tok = 0 ∨ tok = 1 ∨ tok = 2 ∨ tok = 4) with rfl | rfl | rfl | rfl <;> simp <;>
-      linarith [hpb.1, hpb.2]
+    rcases (by omega : tok = 0 ∨ tok = 1 ∨ tok = 2 ∨ tok = 4) with rfl | rfl | rfl | rfl <;> simp
+    linarith [hpb.1, hpb.2]
 
 end Maze
 

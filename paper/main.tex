@@ -274,7 +274,12 @@ addition), over the reals, with bounded softmax leakage. Floating point is measu
 in three ways. First, the network is looped, and the theorem is parameterized by maze size up to the embedding
 limit. Second, the theorem rests on an abstract algorithm proved once on arbitrary graphs (Layer~A). Third, the
 MLP's exact absorption of softmax leakage makes the result hold at every loop rather than up to an accumulated
-error. Gross~\cite{gross2026wsppolicies} uses probabilistic model checking to verify LLM-written policies
+error. Spec2Weights~\cite{spec2weights} certifies networks that a language model writes from a
+plain-language specification, exactly in float32, using exhaustive enumeration, SMT, and induction for
+weight-tied recurrences. Its shortest-path network is certified exact up to a distance of 4{,}096.
+Those certificates cover float32 execution, which ours do not. Our theorem is instead stated and checked
+in a proof assistant, covers every square maze the embedding supports, and connects the network to an
+algorithm proved correct on arbitrary graphs. Gross~\cite{gross2026wsppolicies} uses probabilistic model checking to verify LLM-written policies
 against requirements on Markov decision processes. Tracr compiles programs written in RASP into transformer
 weights~\cite{tracr,rasp}. Bansal et al.\ study size extrapolation in trained recurrent networks, including
 maze solving~\cite{bansal2022}. HRM and TRM use recurrent computation for reasoning tasks~\cite{hrm,trm}.

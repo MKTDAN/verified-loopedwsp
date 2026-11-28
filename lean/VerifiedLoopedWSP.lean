@@ -38,6 +38,9 @@ import VerifiedLoopedWSP.Final
 #print axioms VerifiedLoopedWSP.net_step
 #print axioms VerifiedLoopedWSP.robust_step
 #print axioms VerifiedLoopedWSP.real_run_eq_ideal
+-- Rounding budget
+#print axioms VerifiedLoopedWSP.score_gap_under_error
+#print axioms VerifiedLoopedWSP.perturbed_softmax_avg_close
 /-- info: 'VerifiedLoopedWSP.published_net_solves_maze' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms VerifiedLoopedWSP.published_net_solves_maze

@@ -119,7 +119,7 @@ the weighted sum and the MLP still needs a model of the runner before it can be 
 
 ## Reproduce
 
-Requirements: Python 3.10+ with NumPy, `elan` (it installs the pinned Lean toolchain), git, and optionally a TeX
+Requirements: PowerShell 7 (`pwsh`; on Windows, `winget install Microsoft.PowerShell`), Python 3.10+ with NumPy, `elan` (it installs the pinned Lean toolchain), git, and optionally a TeX
 distribution for the paper.
 
 ```

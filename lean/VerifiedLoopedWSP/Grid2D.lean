@@ -138,8 +138,8 @@ theorem grid_inj (n : Nat) :
   | rfl
   | (exfalso
      simp only [gridNb] at heq hne
-     split_ifs at heq hne <;> simp only [Prod.ext_iff, Fin.ext_iff, ne_eq, not_and, and_true, true_and,
-       not_true_eq_false, imp_false] at heq hne <;> omega)
+     split_ifs at heq hne <;> simp only [Prod.ext_iff, Fin.ext_iff, ne_eq, and_true, true_and,
+       not_true_eq_false] at heq hne <;> omega)
 
 /-- **Main theorem, idealized network.** On an `n × n` maze (cells `Fin n × Fin n`, wall bits `wall`, goal `g`,
 start `S`) whose start is reachable, run the three updates the published MLP computes, with each head reading the

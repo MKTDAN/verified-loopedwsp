@@ -63,7 +63,7 @@ theorem init_encodes (hg : wall g = 0) : Encodes wall nb g 0 (initM g) := by
   · intro hl; simp [initM, key.1 hl]
   · intro hl
     simp only [initM]
-    exact if_neg (fun h => hl (key.2 h))
+    exact ite_eq_right (fun h => hl (key.2 h))
 
 end Bits
 
