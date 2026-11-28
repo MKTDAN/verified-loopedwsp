@@ -12,6 +12,7 @@ import VerifiedLoopedWSP.RealGrid
 import VerifiedLoopedWSP.RoundingBudget
 import VerifiedLoopedWSP.Final
 import VerifiedLoopedWSP.Unreachable
+import VerifiedLoopedWSP.FloatCore
 
 -- Layer A
 #print axioms VerifiedLoopedWSP.wave_iff_reach
@@ -48,3 +49,6 @@ import VerifiedLoopedWSP.Unreachable
 /-- info: 'VerifiedLoopedWSP.published_net_unreachable' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms VerifiedLoopedWSP.published_net_unreachable
+-- Float64 (in progress): rounding model and absorption
+#print axioms VerifiedLoopedWSP.fsum_exact_or_tiny
+#print axioms VerifiedLoopedWSP.fsum_eq_one

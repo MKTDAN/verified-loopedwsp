@@ -43,6 +43,13 @@ checks every step; only its standard axioms are used.
    covered. Spec2Weights ([arXiv 2611.34711](https://arxiv.org/abs/2611.34711)) certifies float32 execution for
    its networks, which this project does not do.
 
+   **A float64 proof is in progress** ([docs/FLOAT64.md](docs/FLOAT64.md)). The float64 run does not carry a small
+   error: softmax leakage enters only as values below `2^-100`, which half-integer biases absorb and clean-up
+   neurons erase, so every loop ends on exact integers (`python/float_mechanism_check.py` checks each step on
+   every loop). The core lemma is proved: `fsum_exact_or_tiny` (`FloatCore.lean`) shows that a floating-point sum
+   in any order of exact half-integers and tiny values equals the exact total when it is nonzero. The rest of the
+   runner is not yet formalized.
+
 2. **Why 128.** The limit comes from the published network, not from the proof. Its row and column embedding
    tables have 128 entries, so it cannot represent a wider maze. The looped block itself is proved for up to
    `2^90` cells given its position encoding. A larger maze would need larger tables, that is, a different network.
@@ -152,10 +159,10 @@ at (64, 64), against all 16,384 keys. This evaluates attention scores without ru
 
 ```
 lean/      Lean 4 project (Lean v4.36.0, the same pin as TorchLean; core Lean for Layers A/B, Mathlib v4.36.0 for the real-number parts)
-python/    Independent NumPy re-implementation, BFS reference, numerical-exactness checks
+python/    Independent NumPy re-implementation, BFS reference, numerical-exactness and float64-mechanism checks
 paper/     LaTeX source (main.tex, refs.bib)
 scripts/   reproduce.ps1: one command to rebuild every number and proof
-docs/      PUBLISHING.md
+docs/      PUBLISHING.md, FLOAT64.md (float64 proof plan and status)
 ```
 
 The upstream weights are **not** copied into this repository. `scripts/reproduce.ps1` expects a clone of
