@@ -17,8 +17,10 @@ Los experimentos de NumPy aportan evidencia adicional sobre la ejecución en flo
 
 ## Pasos, en orden
 
-1. **Verificar el artefacto de publicación.** Ejecutar `pwsh scripts/reproduce.ps1`, revisar la lista de axiomas
-   y compilar el PDF. Completar la autoría y revisar el PDF antes de preparar el release.
+1. **Verificar el artefacto de publicación.** Ejecutar `pwsh scripts/reproduce.ps1` y revisar el PDF.
+   El build de Lean comprueba automáticamente la lista de axiomas del teorema principal.
+   Antes de etiquetar el release, comprobar el resultado del workflow de reproducción en GitHub
+   Actions, que instala las dependencias a partir de un checkout nuevo.
 2. **Repositorio público en GitHub** con:
    - licencia MIT;
    - `CITATION.cff`;

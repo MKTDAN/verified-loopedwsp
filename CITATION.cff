@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it using the metadata below."
+title: "Verified LoopedWSP"
+type: software
+authors:
+  - family-names: "Alvarez Martínez"
+    given-names: "Daniel"
+  - family-names: "Del Arco Nava"
+    given-names: "Benjamín"
+repository-code: "https://github.com/MKTDAN/verified-loopedwsp"
+license: MIT
+abstract: "Lean 4 formalization of shortest-path correctness for the LoopedWSP maze transformer in exact real arithmetic."

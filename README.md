@@ -72,11 +72,17 @@ Real numbers, end to end:
   (`embed_eq`), and the published readout picks the right token in every cell.
 
 The float64 evidence (`python/check_exactness.py`) covers sizes 7, 9, 11 and 15, with 3 random mazes
-each, all solved correctly:
+each (seeds 0–2), all solved correctly against the independent BFS reference:
 - After every loop the whole residual stream is exactly integral.
 - The minimum attention score gap is approximately 100 in each run.
 - Softmax rows are not exactly one-hot (the off-target mass is about e^-100), but that error is absorbed by the
   residual stream.
+
+The refinement check uses sizes 7, 9, 11 and 13 with seeds 0–4. The deterministic checks in
+`python/boundary_check.py` cover two equally short paths from a corner, disconnected endpoints
+outside the theorem's hypotheses, and the position encoding at row and column 127.
+At size 128 they also check the four heads' winning keys and score gaps at the four corners and
+at (64, 64), against all 16,384 keys. This evaluates attention scores without running the full recurrence.
 
 ## Layout
 
@@ -89,7 +95,27 @@ docs/      PUBLISHING.md
 ```
 
 The upstream weights are **not** copied into this repository. `scripts/reproduce.ps1` expects a clone of
-`https://github.com/mbzuai-oryx/LoopedWSP` and checks the SHA-256 of the maze weight archive.
+`https://github.com/mbzuai-oryx/LoopedWSP` and checks the SHA-256 of both the weight archive and runner
+configuration. It regenerates `Weights.lean` and compares it with the checked-in source.
+
+The forward-pass transcription can be reviewed against the pinned upstream
+[`run.py`](https://github.com/mbzuai-oryx/LoopedWSP/blob/2752cd9f2d2e1e3e30e6686b3dbc23d8bcab875c/weights/run.py).
+For the maze configuration, `forward` sums the three embedding fields and repeats the single block,
+then reads logits at every cell. In `layer`, the output projection is added to the residual before
+the ReLU MLP, which also has a residual addition. The normalized softmax in the real model equals
+the max-shifted formula in exact arithmetic. The exporter and the forward-pass transcription are
+part of the trust base. The independent NumPy implementation uses dense matrices, so identical
+floating-point operation order with the sparse upstream runner has not been established.
+
+The float64 analysis in `python/score_roundoff.py` bounds the score error by `1e-7`
+for every pair of cells through side 128. It reconstructs the stored query coefficients as
+exact dyadics and uses rational error arithmetic under a binary64 round-to-nearest model
+for the projections, dot product, square root and division. In `RoundingBudget.lean`,
+`perturbed_softmax_avg_close` proves that score errors within 1/2 leave a gap of at least 99
+and that the exact softmax average of bits is then within `2^-85` of the intended bit.
+The rational score analysis is checked by Python. The Lean bound assumes the score error
+hypothesis and uses real softmax. Rounding in max subtraction, exponentiation, normalization,
+the weighted sum and the MLP still needs a model of the runner before it can be certified.
 
 ## Reproduce
 
@@ -108,9 +134,9 @@ The script builds the paper when `latexmk` is available. You can also compile it
 
 ## License and credit
 
-Daniel Alvarez Martínez is the author of this project. Claude Opus 5.5 assisted with the Lean formalization
+Daniel Alvarez Martínez and Benjamín Del Arco Nava are the authors. Claude Opus 5.5 assisted with the Lean formalization
 and initial manuscript. GPT-6.2 Sol assisted with reproduction checks, manuscript revision, and preparation
-of the public artifact.
+of the public artifact. We also acknowledge assistance from GitHub Copilot.
 
 MIT. The maze weights are © the LoopedWSP authors (MIT). Cite their work (see `paper/refs.bib`) whenever you cite
 this one.

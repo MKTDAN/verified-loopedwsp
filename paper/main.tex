@@ -13,18 +13,21 @@
 \title{Machine-Checked Size Generalization for an LLM-Written Looped Transformer}
 \author{Daniel Alvarez Mart\'inez \\
   \small\href{mailto:ednial.zavlare@gmail.com}{\texttt{ednial.zavlare@gmail.com}} \\
+  \small\href{mailto:quack@mktdan.com}{\texttt{quack@mktdan.com}} \\
   \small\href{https://ednialzavlare.com}{ednialzavlare.com}
   \enspace\textbar\enspace\href{https://mktdan.com}{mktdan.com} \\
-  \small GitHub \href{https://github.com/ednialzavlare}{\texttt{@ednialzavlare}}}
-\date{DRAFT --- \today}
+  \small GitHub \href{https://github.com/ednialzavlare}{\texttt{@ednialzavlare}}
+  \and Benjam\'in Del Arco Nava \\
+  \small\href{mailto:ben@mktdan.com}{\texttt{ben@mktdan.com}}}
+\date{November 27, 2026}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
-Looped weight-space programming~\cite{loopedwsp} showed that a frontier LLM can hand-write a single looped transformer
-block (19{,}936 weights, 922 non-zero) that solves 100\% of Maze-Hard and keeps working on mazes eleven times larger
-than any it was checked on. That claim of size generalization is empirical: it rests on runs up to $100\times100$.
+Looped weight-space programming~\cite{loopedwsp} produced a single transformer block
+(19{,}936 weights, 922 nonzero) that found shortest paths on the Maze-Hard test set and
+on generated mazes up to $100\times100$.
 We give a machine-checked proof in Lean~4~\cite{lean4} that the real-arithmetic model solves every square maze
 with one start, one reachable goal, and size supported by the published embedding ($n\le128$), with softmax over all
 $n^2$ cells. After the $2n^2$ loops LoopedWSP runs, every cell's readout strictly prefers the right token, and
@@ -33,10 +36,12 @@ the cells marked as path form a shortest path from start to goal. The proof has 
 (B) one loop of the published weights performs one step of that wave, of the pointers and of the path;
 (C) induction over loops, plus a robustness lemma: the MLP removes softmax leakage \emph{exactly}, so the
 real-number run equals an exact integer run at every loop.
-The looped block itself is proved correct for every $n$ with $n^2\le2^{90}$, given its position encoding.
-Everything checks with no \texttt{sorry} and only Lean's standard axioms.
-Floating point is not modelled. We treat the query weights as exact multiples of $100\sqrt8$, of which the
-published float64 values are roundings.
+The looped block itself is proved correct when the number of cells is at most $2^{90}$ (two to the
+ninetieth power), given its position encoding.
+The end-to-end theorem uses only Lean's standard axioms. A separate rational analysis
+bounds the attention score error under a binary64 rounding model. Lean shows that
+real softmax retains its concentration under errors of that size. The numerical guarantee
+covers score computation and leaves the rounded remainder of the block outside its scope.
 \end{abstract}
 
 \section{Introduction}
@@ -191,13 +196,40 @@ After $2n^2$ real-number loops, in every cell the logit of the expected token is
 other logit. The expected token is \texttt{\#} on walls, \texttt{S} and \texttt{G} on start and goal,
 \texttt{o} exactly on the shortest path of Layer~C, and blank elsewhere.
 
-\section{Numerical exactness of the published weights}
+\section{Floating-point analysis}
 \label{sec:exact}
+\subsection{Attention score error}
+The real model uses query weights that are integer multiples of $100\sqrt8$.
+The stored binary64 values are integer multiples of a common dyadic scale, checked by
+reconstructing the arrays. The script \texttt{score\_roundoff.py} bounds the difference
+between the modeled binary64 scores and the real scores by $10^{-7}$ per entry for
+$n\le128$. It computes the bound with rational arithmetic from the stored coefficients
+and the ranges of $1$, $r$, $c$, and $r^2+c^2$. The key projection is exact under
+the model because its integer products and partial sums fit in 53 bits.
+The error budget includes the query projection, each head's dot product, and the
+square root and division used to scale it. It assumes round-to-nearest binary64,
+and permits reordering of dot-product terms and fused multiply-add.
+
+In Lean, \texttt{score\_gap\_under\_error} proves that entrywise score errors of up to
+$1/2$ preserve at least 99 points of a 100-point gap. For at most $16{,}384$ cells,
+\texttt{perturbed\_softmax\_avg\_close} then bounds the error of the real softmax average
+of bits by $(16{,}384-1)e^{-99}\le2^{-85}$. The score calculation is checked by Python,
+and the Lean theorem takes a bound on score errors as a hypothesis. The latter uses
+real exponentiation and summation.
+
+\subsection{Numerical checks}
+For each size in \cref{tab:exact}, the numerical check uses seeds 0, 1, and 2 in the generator
+in \texttt{reference.py}. It compares the final output with an independent BFS solution and
+checks residual integrality after each loop. The separate refinement check uses seeds 0--4 at
+sizes 7, 9, 11, and 13. Deterministic controls exercise a shortest-path tie on the boundary
+and disconnected endpoints outside the formal hypotheses. At size 128 they check the corner
+embedding and the four heads' winning keys and score gaps at five query positions against all
+16,384 keys. The size-128 control evaluates attention scores without running the full recurrence.
 \begin{table}[h]
 \centering
 \begin{tabular}{rrrrr}
 \toprule
-$n$ & loops & non-integer states & min.\ score gap & $\max|h|$ \\
+$n$ & loops & nonintegral loops & min.\ score gap & $\max|h|$ \\
 \midrule
 7  & 98  & 0 & 100.0 & 72 \\
 9  & 162 & 0 & 100.0 & 128 \\
@@ -205,28 +237,34 @@ $n$ & loops & non-integer states & min.\ score gap & $\max|h|$ \\
 15 & 450 & 0 & 100.0 & 392 \\
 \bottomrule
 \end{tabular}
-\caption{Produced by \texttt{python/check\_exactness.py} (3 random mazes per size, all solved correctly). Softmax
-rows are \emph{not} exactly one-hot in float64 (off-target mass $\approx e^{-100}$), yet the state after every
-full loop is exactly integral: the residual stream absorbs the perturbation. Over the reals this is proved
-(\texttt{robust\_step}); for float64 it is measured here.}
+\caption{Three generated mazes per size, all solved correctly. Each run used the listed loop count.
+The third column counts loops with any nonintegral residual coordinate across the three runs.
+The minimum score gap is rounded to one decimal place. Every run had softmax weights outside
+the winning key and integral residuals after each complete loop.}
 \label{tab:exact}
 \end{table}
 
 \section{Limitations}
 \label{sec:limits}
-The result covers one network and one task with a known algorithm. It says nothing about learned or fuzzy
-behaviour.
+The theorems concern a particular circuit whose weights implement a known algorithm.
 \begin{itemize}
-  \item \emph{Real, not float.} The proof uses exact real arithmetic, and the query weights are taken as exact
-        multiples of $100\sqrt8$; the published float64 entries are roundings of these. The float64 run is
-        measured (\cref{tab:exact}), not proved. The natural route is an IEEE-754 model such as
-        TorchLean's~\cite{torchlean}, together with the $\tfrac12$ margin above.
+  \item \emph{Rounded execution.} A runner-level proof needs bounds for max subtraction,
+        exponentiation, normalization, and the weighted sum. It also needs to establish
+        exact restoration of the ideal state by the binary64 MLP. The ReLU margin controls
+        changes of activation branch. Exact restoration also depends on rounding inside
+        each neuron pair and in the residual addition. The TorchLean framework provides
+        an approach to specifying such finite-precision operations~\cite{torchlean}.
   \item \emph{Size.} The published embedding tables have 128 rows, so the end-to-end theorem covers
-        $n\le128$. The looped block is proved for $n^2\le2^{90}$ given the position encoding $(1,r,c,r^2+c^2)$.
+        $n\le128$. At that limit the grid has $128^2=16{,}384$ cells. This satisfies the separate
+        hypothesis of the looped-block theorem, which allows up to $2^{90}$ cells given the position
+        encoding $(1,r,c,r^2+c^2)$. Lean checks this implication in the end-to-end proof.
   \item \emph{Trust base.} The Lean statement of the network (\texttt{Weights.lean}) is generated from the
-        published \texttt{maze.npz} by a Python exporter. The exporter checks the round trip, but the link between
-        the file and the Lean definitions is trusted, as is our transcription of the forward pass (residual
-        attention, then residual MLP, no normalization).
+        published \texttt{maze.npz} by a Python exporter. The reproduction script verifies the hashes
+        of the archive and its runner configuration, regenerates the Lean source, and compares it with
+        the checked-in file. The exporter reads the generated constants back and compares the arrays,
+        including the reconstruction of the stored query values in float64. These are executable
+        checks. The exporter and the transcription of the forward pass (residual attention, then
+        residual MLP, no normalization) remain part of the trust base.
 \end{itemize}
 
 \section{Related work}
@@ -244,9 +282,10 @@ maze solving~\cite{bansal2022}. HRM and TRM use recurrent computation for reason
 \section*{Acknowledgments}
 Claude Opus 5.5 assisted with the Lean formalization and initial manuscript.
 GPT-6.2 Sol assisted with reproduction checks, manuscript revision, and preparation of the public artifact.
+We also acknowledge assistance from GitHub Copilot.
 
 \section*{Reproducibility}
-The \href{https://github.com/ednialzavlare/verified-loopedwsp}{Verified LoopedWSP repository}
+The \href{https://github.com/MKTDAN/verified-loopedwsp}{Verified LoopedWSP repository}
 contains the code and build instructions. Run \texttt{lake build} in \texttt{lean/} to check the proofs.
 The script \texttt{reproduce.ps1} regenerates the numerical evidence using the MIT-licensed weights
 released by Elsayed et al.~\cite{loopedwsp}.

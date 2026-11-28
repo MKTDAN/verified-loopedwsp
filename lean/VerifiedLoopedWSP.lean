@@ -9,6 +9,7 @@ import VerifiedLoopedWSP.Grid2D
 import VerifiedLoopedWSP.Network
 import VerifiedLoopedWSP.Robust
 import VerifiedLoopedWSP.RealGrid
+import VerifiedLoopedWSP.RoundingBudget
 import VerifiedLoopedWSP.Final
 
 -- Layer A
@@ -37,4 +38,6 @@ import VerifiedLoopedWSP.Final
 #print axioms VerifiedLoopedWSP.net_step
 #print axioms VerifiedLoopedWSP.robust_step
 #print axioms VerifiedLoopedWSP.real_run_eq_ideal
+/-- info: 'VerifiedLoopedWSP.published_net_solves_maze' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
 #print axioms VerifiedLoopedWSP.published_net_solves_maze

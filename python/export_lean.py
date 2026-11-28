@@ -109,7 +109,8 @@ def main() -> None:
     out.write_text("\n".join(lines), encoding="utf-8", newline="\n")
 
     # Round trip: parse the Lean file back and rebuild the dense matrices.
-    body = out.read_text(encoding="utf-8").split("def mazeMLP")[1].split("def mazeWq")[0]
+    source = out.read_text(encoding="utf-8")
+    body = source.split("def mazeMLP")[1].split("def mazeWq")[0]
     rows = re.findall(r"⟨(-?\d+), \[(.*?)\], \[(.*?)\]⟩", body)
     W1r, b1r, W2r = np.zeros_like(W1), np.zeros_like(b1), np.zeros_like(W2)
     for j, (b, ins, outs) in enumerate(rows):
@@ -119,15 +120,19 @@ def main() -> None:
         for o, w in re.findall(r"\((\d+), (-?\d+)\)", outs):
             W2r[j, int(o)] = int(w)
     assert len(rows) == W1.shape[1] and np.array_equal(W1r, W1) and np.array_equal(b1r, b1) and np.array_equal(W2r, W2)
-    for name, M, l, sc in (("Wq", net.Wq, wq, scale), ("Wk", net.Wk, wk, 1.0), ("Wv", net.Wv, wv, 1.0),
-                           ("Wo", net.Wo, wo, 1.0), ("W_out", net.W_out, wout, 1.0),
-                           ("emb.row", net.emb[0], embs[0], 1.0), ("emb.col", net.emb[1], embs[1], 1.0),
-                           ("emb.char", net.emb[2], embs[2], 1.0)):
+    for name, M, sc in (("mazeWq", net.Wq, scale), ("mazeWk", net.Wk, 1.0), ("mazeWv", net.Wv, 1.0),
+                        ("mazeWo", net.Wo, 1.0), ("mazeWout", net.W_out, 1.0),
+                        ("mazeEmbRow", net.emb[0], 1.0), ("mazeEmbCol", net.emb[1], 1.0),
+                        ("mazeEmbChar", net.emb[2], 1.0)):
+        entries = re.search(rf"^def {name} : [^\n]+ := \[(.*)\]$", source, re.MULTILINE)
+        if entries is None:
+            raise SystemExit(f"Missing generated definition: {name}")
         R = np.zeros_like(M)
-        for i, o, w in l:
-            R[i, o] = w * sc
-        assert np.allclose(R, M, rtol=0, atol=1e-9), name
-    print(f"wrote {out}: {len(rows)} neurons; round trip equals the published W1, b1, W2 exactly")
+        for i, o, w in re.findall(r"\((\d+), (\d+), (-?\d+)\)", entries[1]):
+            R[int(i), int(o)] = int(w) * sc
+        if not np.array_equal(R, M):
+            raise SystemExit(f"Generated definition differs from published values: {name}")
+    print(f"wrote {out}: verified all exported arrays against the published values, including reconstructed float64 queries")
 
 
 if __name__ == "__main__":
