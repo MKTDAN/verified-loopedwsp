@@ -39,10 +39,12 @@ cannot be reached: the output is then the input maze, with no cell marked as pat
 real-number run equals an exact integer run at every loop.
 The looped block itself is proved correct when the number of cells is at most $2^{90}$ (two to the
 ninetieth power), given its position encoding.
-The end-to-end theorem uses only Lean's standard axioms. A separate rational analysis
-bounds the attention score error under a binary64 rounding model. Lean shows that
-real softmax retains its concentration under errors of that size. The numerical guarantee
-covers score computation and leaves the rounded remainder of the block outside its scope.
+The end-to-end theorem uses only Lean's standard axioms. We also prove both conclusions for every
+binary64 run of the network, in any summation order, under three stated hypotheses: standard
+round-to-nearest facts, basic accuracy of $\exp$, and attention scores within $1/2$ of exact. The
+last is bounded by $10^{-7}$ in a separate rational analysis. The float64 run equals the exact
+integer run at every loop: softmax leakage enters only as values below $2^{-115}$, which the MLP's
+half-integer biases absorb and its clean-up neurons erase.
 \end{abstract}
 
 \section{Introduction}
@@ -226,6 +228,33 @@ of bits by $(16{,}384-1)e^{-99}\le2^{-85}$. The score calculation is checked by 
 and the Lean theorem takes a bound on score errors as a hypothesis. The latter uses
 real exponentiation and summation.
 
+\subsection{Float64 execution}
+\label{sec:float}
+The files \texttt{FloatCore.lean}, \texttt{FloatMLP.lean}, \texttt{FloatAttn.lean}, and
+\texttt{FloatRun.lean} model one run of the upstream runner in binary64. Every product and every
+addition is rounded. Every sum, whether a sparse matrix column, a softmax row, or the weighted
+sum of values, may be evaluated in any order and association (the relation \texttt{FSum}).
+Softmax subtracts the row maximum, applies $\exp$, sums, and divides, each step rounded.
+The theorems take three hypotheses. \texttt{RoundModel} states facts of binary64
+round-to-nearest: half-integers up to $2^{41}$ are exact, a nonzero such half-integer absorbs
+any addend below $2^{-60}$, the error is at most $2^{-53}|x|+2^{-1021}$ (covering flush-to-zero),
+rounding fixes floats, and it is symmetric. \texttt{ExpModel} states that $\exp(0)=1$ and that
+$0\le\exp(x)\le2^{-130}$ for $x\le-98$. \texttt{ScoreBound} states that the computed scores are
+within $1/2$ of the exact ones, which the analysis above bounds by $10^{-7}$.
+
+The float64 run does not carry a small error forward. One lemma does most of the work.
+\texttt{fsum\_exact\_or\_tiny} shows that a floating-point sum, in any order, of exact
+half-integers and values below a small bound equals the exact total when that total is nonzero,
+and stays small when it is zero. With a 99-point gap, the winning key's weight is exactly $1$
+and the other weights are below $2^{-130}$ (\texttt{softmaxF\_onehot}). A scratch slot then holds
+the copied bit exactly when it is $1$, and a value below $2^{-115}$ when it is $0$
+(\texttt{float\_attn\_step}). Every neuron that reads a scratch slot has a half-integer bias,
+which absorbs that value, and the clean-up neurons write back exactly $-x$, so the residual
+addition returns $0$ (\texttt{float\_mlp\_step}). By induction, the float64 run equals the ideal
+integer run at every loop (\texttt{float\_run\_eq\_ideal}). The float64 embedding and readout are
+exact on these values, so \texttt{float\_net\_solves\_maze} and \texttt{float\_net\_unreachable}
+follow from the exact-arithmetic theorems. Both use only Lean's standard axioms.
+
 \subsection{Numerical checks}
 For each size in \cref{tab:exact}, the numerical check uses seeds 0, 1, and 2 in the generator
 in \texttt{reference.py}. It compares the final output with an independent BFS solution and
@@ -261,12 +290,12 @@ the winning key and integral residuals after each complete loop.}
 \label{sec:limits}
 The theorems concern a particular circuit whose weights implement a known algorithm.
 \begin{itemize}
-  \item \emph{Rounded execution.} A runner-level proof needs bounds for max subtraction,
-        exponentiation, normalization, and the weighted sum. It also needs to establish
-        exact restoration of the ideal state by the binary64 MLP. The ReLU margin controls
-        changes of activation branch. Exact restoration also depends on rounding inside
-        each neuron pair and in the residual addition. The TorchLean framework provides
-        an approach to specifying such finite-precision operations~\cite{torchlean}.
+  \item \emph{Float64 hypotheses.} The float64 theorems assume \texttt{RoundModel},
+        \texttt{ExpModel}, and \texttt{ScoreBound} (\cref{sec:float}). The first two are
+        standard properties of binary64 and of $\exp$, but Lean does not derive them from a
+        definition of binary64. The score bound is checked in Python, not in Lean. A concrete
+        binary64 model such as TorchLean's~\cite{torchlean} could discharge the first, and
+        interval arithmetic in Lean the third.
   \item \emph{Size.} The published embedding tables have 128 rows, so the end-to-end theorem covers
         $n\le128$. At that limit the grid has $128^2=16{,}384$ cells. This satisfies the separate
         hypothesis of the looped-block theorem, which allows up to $2^{90}$ cells given the position
@@ -295,8 +324,9 @@ MLP's exact absorption of softmax leakage makes the result hold at every loop ra
 error. Spec2Weights~\cite{spec2weights} certifies networks that a language model writes from a
 plain-language specification, exactly in float32, using exhaustive enumeration, SMT, and induction for
 weight-tied recurrences. Its shortest-path network is certified exact up to a distance of 4{,}096.
-Those certificates cover float32 execution, which ours do not. Our theorem is instead stated and checked
-in a proof assistant, covers every square maze the embedding supports, and connects the network to an
+Those certificates cover float32 execution without further hypotheses; our float64 theorems
+assume standard rounding facts and a score bound checked in Python. Our theorems are stated and checked
+in a proof assistant, cover every square maze the embedding supports, and connect the network to an
 algorithm proved correct on arbitrary graphs. Gross~\cite{gross2026wsppolicies} uses probabilistic model checking to verify LLM-written policies
 against requirements on Markov decision processes. Tracr compiles programs written in RASP into transformer
 weights~\cite{tracr,rasp}. Bansal et al.\ study size extrapolation in trained recurrent networks, including

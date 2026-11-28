@@ -4,11 +4,13 @@ Machine-checked proofs, in Lean 4, about the looped transformers that Claude han
 [Looped Weight-Space Programming](https://mbzuai-oryx.github.io/LoopedWSP/) (Elsayed et al., MBZUAI, 2026).
 
 The upstream work shows the maze transformer solving mazes far larger than it was checked on, but that evidence
-comes from tests. This project replaces "tested up to 100×100" with a proof, **in exact real arithmetic**.
+comes from tests. This project replaces "tested up to 100×100" with a proof, in exact real arithmetic and in
+float64.
 
-> **Read this first: the proof is not about float64.** The theorem is about the published weights computed with
-> exact real numbers. The network as it actually runs, in float64, is **measured, not proved**. Part of the
-> rounding error (the attention scores) is bounded; the rest is open. See
+> **Read this first: what "float64" covers.** The float64 theorems hold for **every** float64 run of the published
+> network, in any summation order, under three stated assumptions that Lean does not check: standard IEEE 754
+> round-to-nearest facts (`RoundModel`), basic accuracy of `exp` (`ExpModel`), and attention scores within `1/2` of
+> exact (`ScoreBound`). The last one is bounded by `1e-7` in Python (`python/score_roundoff.py`), not in Lean. See
 > [What this does and does not show](#what-this-does-and-does-not-show).
 
 **Main theorem** (`published_net_solves_maze`, `lean/VerifiedLoopedWSP/Final.lean`). Take any `n × n` maze with
@@ -23,32 +25,37 @@ the start cannot be reached from the goal. Then every cell's readout strictly pr
 output is the input maze, with no `o` anywhere. Together, the two theorems cover every maze with one start and one
 goal in the network's input format.
 
+**Float64** (`float_net_solves_maze`, `float_net_unreachable`, `lean/VerifiedLoopedWSP/FloatRun.lean`). The same
+two conclusions for every float64 run of the network as the upstream runner computes it: embedding, `2n²` loops of
+attention and MLP, and readout, with every product and sum rounded and every sum in any order. The proof shows the
+float64 run equals the exact integer run after every loop (`float_run_eq_ideal`).
+
 ## What this does and does not show
 
-**What is proved.** For every square maze with side `n ≤ 128`, one start and one goal, the published weights,
-run with exact real arithmetic and real softmax over all `n²` cells, give the right answer after the `2n²` loops
-LoopedWSP uses: exactly a shortest path when the start is reachable, and the unchanged maze when it is not. Lean
-checks every step; only its standard axioms are used.
+**What is proved.** For every square maze with side `n ≤ 128`, one start and one goal, the published weights
+give the right answer after the `2n²` loops LoopedWSP uses: exactly a shortest path when the start is reachable,
+and the unchanged maze when it is not. This holds with exact real arithmetic and real softmax over all `n²` cells,
+and for every float64 run under the assumptions below. Lean checks every step; only its standard axioms are used.
 
 **Limitations, stated plainly:**
 
-1. **float64 is not proved.** The query weights are treated as exact multiples of `100·√8`, of which the published
-   float64 values are roundings. What exists for float64:
-   - a rational error analysis (`python/score_roundoff.py`, checked by Python, not Lean) bounding the attention
-     score error by `1e-7` under a binary64 round-to-nearest model;
-   - a Lean theorem (`perturbed_softmax_avg_close`) that attention still works if score errors stay within `1/2`;
-   - measurements: float64 runs on sizes 7–15 stay exactly integral after every loop and solve every maze tried.
+1. **Float64 rests on three stated assumptions.** The float64 theorems take these as hypotheses:
+   - `RoundModel`: binary64 round-to-nearest fixes half-integers up to `2^41`, absorbs addends below `2^-60` into
+     nonzero half-integers, has error at most `2^-53 |x| + 2^-1021` (which also covers flush-to-zero), returns
+     floats unchanged, and is symmetric. These are standard IEEE 754 facts, but Lean does not derive them from a
+     definition of binary64.
+   - `ExpModel`: `exp(0) = 1` exactly, `0 ≤ exp(x) ≤ 2^-130` for `x ≤ -98`, and `exp` returns floats. This
+     holds for any reasonable `exp` (the true value is below `2^-141`).
+   - `ScoreBound`: the attention scores the runner computes are within `1/2` of the exact scores. The query weights
+     are roundings of multiples of `100·√8`, so the scores are not exact. `python/score_roundoff.py` bounds the
+     error by `1e-7` for every pair of cells through side 128, under a binary64 model with any summation order and
+     fused multiply-add. That bound is checked by Python, not by Lean.
 
-   Rounding in the softmax itself (max subtraction, `exp`, normalization), the weighted sum and the MLP is not
-   covered. Spec2Weights ([arXiv 2611.34711](https://arxiv.org/abs/2611.34711)) certifies float32 execution for
-   its networks, which this project does not do.
-
-   **A float64 proof is in progress** ([docs/FLOAT64.md](docs/FLOAT64.md)). The float64 run does not carry a small
-   error: softmax leakage enters only as values below `2^-100`, which half-integer biases absorb and clean-up
-   neurons erase, so every loop ends on exact integers (`python/float_mechanism_check.py` checks each step on
-   every loop). The core lemma is proved: `fsum_exact_or_tiny` (`FloatCore.lean`) shows that a floating-point sum
-   in any order of exact half-integers and tiny values equals the exact total when it is nonzero. The rest of the
-   runner is not yet formalized.
+   Everything else in the float64 run is proved: max subtraction, normalization, the weighted sum, the output
+   projection, the MLP, the residual additions, the embedding and the readout, each rounded and each sum in any
+   order. Why it works: softmax leakage enters only as values below `2^-115`, half-integer biases absorb them and
+   clean-up neurons erase them, so every loop ends on exact integers ([docs/FLOAT64.md](docs/FLOAT64.md);
+   `python/float_mechanism_check.py` checks each step numerically).
 
 2. **Why 128.** The limit comes from the published network, not from the proof. Its row and column embedding
    tables have 128 entries, so it cannot represent a wider maze. The looped block itself is proved for up to
@@ -85,7 +92,8 @@ checks every step; only its standard axioms are used.
 domains. Spec2Weights certifies LLM-written networks with SMT and induction up to stated bounds, including
 float32 execution, without a proof assistant. As far as we know, this is the first machine-checked proof that a
 *looped* LLM-written transformer is correct for every input size it supports, tied to an algorithm proved
-correct on arbitrary graphs. It is a narrow result: one network, exact arithmetic.
+correct on arbitrary graphs, in exact arithmetic and in float64 under stated assumptions. It is a narrow result:
+one network, one task.
 
 ## Status
 
@@ -93,7 +101,8 @@ correct on arbitrary graphs. It is a narrow result: one network, exact arithmeti
 |---|---|---|
 | A | The mod-3 BFS wave is correct on any graph (`wave_iff_reach`, `visited_ok`, `mod3_pointer`, `mod3_closer`) | ✅ **machine-checked** (Lean 4.36.0, core only, no `sorry`, standard axioms only) |
 | B | One loop of the published weights refines one wave step | ✅ **MLP and attention machine-checked** (`MlpSpec.lean`, `Wave.lean`, `Attention.lean`, `Softmax.lean`). Pointers proved correct (`Pointer.lean`). Per-loop refinement also holds empirically on 20 mazes (`python/refinement_check.py`). |
-| C | Induction over loops, real softmax, readout | ✅ **machine-checked over the reals**: `path_correct`, `grid_path_correct`, `net_step`, `robust_step`, `real_run_eq_ideal`, `published_net_solves_maze`, `published_net_unreachable`. Open: float64. |
+| C | Induction over loops, real softmax, readout | ✅ **machine-checked over the reals**: `path_correct`, `grid_path_correct`, `net_step`, `robust_step`, `real_run_eq_ideal`, `published_net_solves_maze`, `published_net_unreachable`. |
+| F | The same in float64 | ✅ **machine-checked under `RoundModel`, `ExpModel`, `ScoreBound`**: `fsum_exact_or_tiny`, `float_mlp_step`, `float_attn_step`, `float_run_eq_ideal`, `float_net_solves_maze`, `float_net_unreachable`. |
 
 What Layer B proves today (`lean/VerifiedLoopedWSP/`):
 - `Weights.lean` is generated from `maze.npz` by `python/export_lean.py`. The exporter checks that every
@@ -162,7 +171,7 @@ lean/      Lean 4 project (Lean v4.36.0, the same pin as TorchLean; core Lean fo
 python/    Independent NumPy re-implementation, BFS reference, numerical-exactness and float64-mechanism checks
 paper/     LaTeX source (main.tex, refs.bib)
 scripts/   reproduce.ps1: one command to rebuild every number and proof
-docs/      PUBLISHING.md, FLOAT64.md (float64 proof plan and status)
+docs/      PUBLISHING.md, FLOAT64.md (float64 theorems, assumptions, mechanism)
 ```
 
 The upstream weights are **not** copied into this repository. `scripts/reproduce.ps1` expects a clone of
@@ -185,9 +194,11 @@ exact dyadics and uses rational error arithmetic under a binary64 round-to-neare
 for the projections, dot product, square root and division. In `RoundingBudget.lean`,
 `perturbed_softmax_avg_close` proves that score errors within 1/2 leave a gap of at least 99
 and that the exact softmax average of bits is then within `2^-85` of the intended bit.
-The rational score analysis is checked by Python. The Lean bound assumes the score error
-hypothesis and uses real softmax. Rounding in max subtraction, exponentiation, normalization,
-the weighted sum and the MLP still needs a model of the runner before it can be certified.
+The rational score analysis is checked by Python; in Lean, the bound is the `ScoreBound`
+hypothesis of the float64 theorems. The float64 model of the runner (`FloatMLP.lean`,
+`FloatAttn.lean`, `FloatRun.lean`) covers the rest: max subtraction, `exp` (under `ExpModel`),
+normalization, the weighted sum, the projections, the MLP, the residual additions, the embedding
+and the readout.
 
 ## Reproduce
 

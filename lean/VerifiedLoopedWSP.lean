@@ -13,6 +13,9 @@ import VerifiedLoopedWSP.RoundingBudget
 import VerifiedLoopedWSP.Final
 import VerifiedLoopedWSP.Unreachable
 import VerifiedLoopedWSP.FloatCore
+import VerifiedLoopedWSP.FloatMLP
+import VerifiedLoopedWSP.FloatAttn
+import VerifiedLoopedWSP.FloatRun
 
 -- Layer A
 #print axioms VerifiedLoopedWSP.wave_iff_reach
@@ -49,6 +52,14 @@ import VerifiedLoopedWSP.FloatCore
 /-- info: 'VerifiedLoopedWSP.published_net_unreachable' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms VerifiedLoopedWSP.published_net_unreachable
--- Float64 (in progress): rounding model and absorption
+-- Float64: rounding model, absorption, MLP, attention, run
 #print axioms VerifiedLoopedWSP.fsum_exact_or_tiny
-#print axioms VerifiedLoopedWSP.fsum_eq_one
+#print axioms VerifiedLoopedWSP.float_mlp_step
+#print axioms VerifiedLoopedWSP.float_attn_step
+#print axioms VerifiedLoopedWSP.float_run_eq_ideal
+/-- info: 'VerifiedLoopedWSP.float_net_solves_maze' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms VerifiedLoopedWSP.float_net_solves_maze
+/-- info: 'VerifiedLoopedWSP.float_net_unreachable' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms VerifiedLoopedWSP.float_net_unreachable
