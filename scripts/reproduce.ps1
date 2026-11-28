@@ -28,6 +28,7 @@ try {
   Invoke-Checked python @("refinement_check.py", $weights)
   Invoke-Checked python @("boundary_check.py", $weights)
   Invoke-Checked python @("score_roundoff.py", $weights)
+  Invoke-Checked python @("upstream_crosscheck.py", $weights)
   Invoke-Checked python @("export_lean.py", $weights, $export.FullName)
   if ((Get-Content -Raw -LiteralPath $export.FullName).Replace("`r`n", "`n") -cne
       (Get-Content -Raw -LiteralPath $committed).Replace("`r`n", "`n")) {

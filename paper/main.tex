@@ -31,7 +31,8 @@ on generated mazes up to $100\times100$.
 We give a machine-checked proof in Lean~4~\cite{lean4} that the real-arithmetic model solves every square maze
 with one start, one reachable goal, and size supported by the published embedding ($n\le128$), with softmax over all
 $n^2$ cells. After the $2n^2$ loops LoopedWSP runs, every cell's readout strictly prefers the right token, and
-the cells marked as path form a shortest path from start to goal. The proof has three layers:
+the cells marked as path form a shortest path from start to goal. A second theorem covers mazes whose goal
+cannot be reached: the output is then the input maze, with no cell marked as path. The proof has three layers:
 (A) the mod-3 breadth-first wave is correct on arbitrary graphs;
 (B) one loop of the published weights performs one step of that wave, of the pointers and of the path;
 (C) induction over loops, plus a robustness lemma: the MLP removes softmax leakage \emph{exactly}, so the
@@ -196,6 +197,14 @@ After $2n^2$ real-number loops, in every cell the logit of the expected token is
 other logit. The expected token is \texttt{\#} on walls, \texttt{S} and \texttt{G} on start and goal,
 \texttt{o} exactly on the shortest path of Layer~C, and blank elsewhere.
 
+\paragraph{Unreachable start.} The theorem \texttt{published\_net\_unreachable} in \texttt{Unreachable.lean}
+covers the remaining mazes with one start and one goal: those whose start cannot be reached from the goal.
+Path tracing begins at the start, and a cell joins the path only through a neighbour on the path whose pointer
+towards it is set. Pointers are set only on reached cells, so the path never grows past the start
+(\texttt{path\_only\_start}). The real-run theorem is stated for any run whose path bits stay in $\{0,1\}$
+(\texttt{real\_run\_eq\_ideal\_of\_bin}), so it applies here as well. After $2n^2$ loops every cell's readout
+strictly prefers its input character, and no cell is marked \texttt{o}.
+
 \section{Floating-point analysis}
 \label{sec:exact}
 \subsection{Attention score error}
@@ -222,9 +231,13 @@ For each size in \cref{tab:exact}, the numerical check uses seeds 0, 1, and 2 in
 in \texttt{reference.py}. It compares the final output with an independent BFS solution and
 checks residual integrality after each loop. The separate refinement check uses seeds 0--4 at
 sizes 7, 9, 11, and 13. Deterministic controls exercise a shortest-path tie on the boundary
-and disconnected endpoints outside the formal hypotheses. At size 128 they check the corner
+and disconnected endpoints, the case proved by \texttt{published\_net\_unreachable}. At size 128 they check the corner
 embedding and the four heads' winning keys and score gaps at five query positions against all
 16,384 keys. The size-128 control evaluates attention scores without running the full recurrence.
+Finally, \texttt{upstream\_crosscheck.py} runs the pinned upstream runner, after checking its hash,
+next to our NumPy model on 14 mazes, including a disconnected one. The upstream runner uses sparse
+matrices and ours dense ones. The two agree bit for bit on the residual stream after every loop, on the
+logits, and on the decoded output, and both match the BFS reference.
 \begin{table}[h]
 \centering
 \begin{tabular}{rrrrr}
@@ -264,7 +277,12 @@ The theorems concern a particular circuit whose weights implement a known algori
         the checked-in file. The exporter reads the generated constants back and compares the arrays,
         including the reconstruction of the stored query values in float64. These are executable
         checks. The exporter and the transcription of the forward pass (residual attention, then
-        residual MLP, no normalization) remain part of the trust base.
+        residual MLP, no normalization) remain part of the trust base. The NumPy model that the Lean
+        definitions follow agrees bit for bit with the upstream runner on the mazes we ran; this is
+        evidence for the transcription, not a proof of it.
+  \item \emph{Input format.} Both theorems assume exactly one start and one goal, as in Maze-Hard.
+        The network's input is square: the upstream runner pads every row to the number of rows with
+        open cells, so non-square mazes are outside the format rather than outside the proof.
 \end{itemize}
 
 \section{Related work}

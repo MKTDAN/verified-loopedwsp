@@ -171,13 +171,13 @@ theorem attn_error_bound (hsize : n * n ≤ 2 ^ 90) :
         mul_le_mul (by linarith) h2 h3 (by positivity)
     _ ≤ 1 / 128 := by norm_num
 
-/-- **The real network equals the ideal one.** On an `n × n` maze with `n² ≤ 2^90` and a reachable start,
-the published block over the reals, with softmax attention over all cells, produces exactly the integer state
-`idealState t` after every loop `t`. -/
-theorem real_run_eq_ideal (hsize : n * n ≤ 2 ^ 90)
+/-- **The real network equals the ideal one, given 0/1 path bits.** On an `n × n` maze with `n² ≤ 2^90`, if
+the ideal path bits stay `0` or `1`, the published block over the reals, with softmax attention over all cells,
+produces exactly the integer state `idealState t` after every loop `t`. -/
+theorem real_run_eq_ideal_of_bin (hsize : n * n ≤ 2 ^ 90)
     (hw : ∀ x, 0 ≤ wall x ∧ wall x ≤ 1) (hs : ∀ x, 0 ≤ sflag x ∧ sflag x ≤ 1)
     (hgf : ∀ x, 0 ≤ gflag x ∧ gflag x ≤ 1) (hgo : wall g = 0)
-    {d : Nat} (hS : FirstAt (NbAdj (gridNb n)) (Open wall) g d S) :
+    (hpbin : ∀ t x, 0 ≤ pathSeq wall (gridNb n) S (initM g) t x ∧ pathSeq wall (gridNb n) S (initM g) t x ≤ 1) :
     ∀ t v i, runR (fun x j => (idealState n wall sflag gflag g S 0 x j : ℝ)) t v i =
       (idealState n wall sflag gflag g S t v i : ℝ) := by
   have h0 := init_encodes wall (gridNb n) g hgo
@@ -199,9 +199,7 @@ theorem real_run_eq_ideal (hsize : n * n ≤ 2 ^ 90)
         (pathSeq wall (gridNb n) S (initM g) t) :=
       ⟨hw, hs, hgf, mSeq_bin wall (gridNb n) g (initM g) h0 t,
         pSeq_bin wall (gridNb n) g (initM g) (grid_symm n) h0 t,
-        fun x => by
-          rcases ((path_sound wall (gridNb n) g (initM g) S (grid_symm n) h0 (grid_opp n) (grid_inj n)
-            hS t) x).1 with h | h <;> omega⟩
+        hpbin t⟩
     have hpos : ∀ x, idealState n wall sflag gflag g S t x 0 = 1 ∧
         idealState n wall sflag gflag g S t x 1 = rowG n x ∧
         idealState n wall sflag gflag g S t x 2 = colG n x ∧
@@ -254,6 +252,20 @@ theorem real_run_eq_ideal (hsize : n * n ≤ 2 ^ 90)
     rw [hnext]
     push_cast at hr
     linarith
+
+/-- **The real network equals the ideal one.** On an `n × n` maze with `n² ≤ 2^90` and a reachable start,
+the published block over the reals, with softmax attention over all cells, produces exactly the integer state
+`idealState t` after every loop `t`. -/
+theorem real_run_eq_ideal (hsize : n * n ≤ 2 ^ 90)
+    (hw : ∀ x, 0 ≤ wall x ∧ wall x ≤ 1) (hs : ∀ x, 0 ≤ sflag x ∧ sflag x ≤ 1)
+    (hgf : ∀ x, 0 ≤ gflag x ∧ gflag x ≤ 1) (hgo : wall g = 0)
+    {d : Nat} (hS : FirstAt (NbAdj (gridNb n)) (Open wall) g d S) :
+    ∀ t v i, runR (fun x j => (idealState n wall sflag gflag g S 0 x j : ℝ)) t v i =
+      (idealState n wall sflag gflag g S t v i : ℝ) :=
+  real_run_eq_ideal_of_bin n wall sflag gflag g S hsize hw hs hgf hgo fun t x => by
+    have h0 := init_encodes wall (gridNb n) g hgo
+    rcases ((path_sound wall (gridNb n) g (initM g) S (grid_symm n) h0 (grid_opp n) (grid_inj n)
+      hS t) x).1 with h | h <;> omega
 
 end Grid
 

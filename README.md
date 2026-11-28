@@ -18,11 +18,17 @@ uses. Then every cell's readout strictly prefers the right token: `#` on walls, 
 exactly on a shortest path from start to goal, and blank elsewhere. No `sorry`; only Lean's standard axioms
 (`propext`, `Classical.choice`, `Quot.sound`).
 
+**Unreachable start** (`published_net_unreachable`, `lean/VerifiedLoopedWSP/Unreachable.lean`). Same setting, but
+the start cannot be reached from the goal. Then every cell's readout strictly prefers its input character: the
+output is the input maze, with no `o` anywhere. Together, the two theorems cover every maze with one start and one
+goal in the network's input format.
+
 ## What this does and does not show
 
-**What is proved.** For every square maze with side `n ≤ 128`, one start, one goal and a reachable start, the
-published weights, run with exact real arithmetic and real softmax over all `n²` cells, mark exactly a shortest
-path after the `2n²` loops LoopedWSP uses. Lean checks every step; only its standard axioms are used.
+**What is proved.** For every square maze with side `n ≤ 128`, one start and one goal, the published weights,
+run with exact real arithmetic and real softmax over all `n²` cells, give the right answer after the `2n²` loops
+LoopedWSP uses: exactly a shortest path when the start is reachable, and the unchanged maze when it is not. Lean
+checks every step; only its standard axioms are used.
 
 **Limitations, stated plainly:**
 
@@ -41,9 +47,10 @@ path after the `2n²` loops LoopedWSP uses. Lean checks every step; only its sta
    tables have 128 entries, so it cannot represent a wider maze. The looped block itself is proved for up to
    `2^90` cells given its position encoding. A larger maze would need larger tables, that is, a different network.
 
-3. **Only the stated mazes.** Square grids, exactly one start and one goal, and the start reachable from the goal.
-   Unreachable goals and non-square grids are outside the theorem (`python/boundary_check.py` exercises
-   disconnected endpoints numerically only).
+3. **Input format.** The theorems assume exactly one start and one goal, as the Maze-Hard task does; a maze
+   with no start, or two goals, is not a valid input. Both reachable and unreachable starts are covered.
+   Mazes are square because the network's input is: the upstream runner pads every row to the number of rows
+   with open cells, so a rectangular maze becomes a different, square one.
 
 4. **Trust base.** Lean checks the proof, but two pieces sit outside it:
    - `python/export_lean.py` translates `maze.npz` into `Weights.lean`. The reproduction script checks the
@@ -52,7 +59,11 @@ path after the `2n²` loops LoopedWSP uses. Lean checks every step; only its sta
    - The forward pass (embedding sum, residual attention, residual ReLU MLP, readout) is transcribed by hand
      from the pinned upstream
      [`run.py`](https://github.com/mbzuai-oryx/LoopedWSP/blob/2752cd9f2d2e1e3e30e6686b3dbc23d8bcab875c/weights/run.py).
-     It is short enough to review, but it is trusted.
+     `python/upstream_crosscheck.py` runs that pinned file (after checking its SHA-256) next to our independent
+     NumPy model, which the Lean definitions follow. On 14 mazes, including a disconnected one, the two agree
+     bit for bit on the residual stream after every loop, the logits and the decoded output. That is evidence,
+     not proof: the match between the Lean definitions and the NumPy model is checked by reading, and remains
+     trusted.
 
 5. **One network, one task.** The maze is a known algorithm (breadth-first search) on a toy task. The point is
    the method: an AI-written network, a proof that covers every maze size the network supports, and a checker
@@ -75,7 +86,7 @@ correct on arbitrary graphs. It is a narrow result: one network, exact arithmeti
 |---|---|---|
 | A | The mod-3 BFS wave is correct on any graph (`wave_iff_reach`, `visited_ok`, `mod3_pointer`, `mod3_closer`) | ✅ **machine-checked** (Lean 4.36.0, core only, no `sorry`, standard axioms only) |
 | B | One loop of the published weights refines one wave step | ✅ **MLP and attention machine-checked** (`MlpSpec.lean`, `Wave.lean`, `Attention.lean`, `Softmax.lean`). Pointers proved correct (`Pointer.lean`). Per-loop refinement also holds empirically on 20 mazes (`python/refinement_check.py`). |
-| C | Induction over loops, real softmax, readout | ✅ **machine-checked over the reals**: `path_correct`, `grid_path_correct`, `net_step`, `robust_step`, `real_run_eq_ideal`, `published_net_solves_maze`. Open: float64. |
+| C | Induction over loops, real softmax, readout | ✅ **machine-checked over the reals**: `path_correct`, `grid_path_correct`, `net_step`, `robust_step`, `real_run_eq_ideal`, `published_net_solves_maze`, `published_net_unreachable`. Open: float64. |
 
 What Layer B proves today (`lean/VerifiedLoopedWSP/`):
 - `Weights.lean` is generated from `maze.npz` by `python/export_lean.py`. The exporter checks that every
@@ -117,9 +128,12 @@ Real numbers, end to end:
   writes only the scratch slots. Each slot gets the intended neighbour's value plus at most `(n²-1)e^-100`.
 - `robust_step` (`Robust.lean`): the published MLP over the reals removes any scratch-only error up to 1/128
   **exactly**. Its 19 neuron pairs never straddle a ReLU kink, and its 24 clean-up pairs (20 of them on the scratch) erase what they read.
-- `real_run_eq_ideal`: by induction, the real run equals the integer run at every loop.
+- `real_run_eq_ideal`: by induction, the real run equals the integer run at every loop
+  (`real_run_eq_ideal_of_bin` is the same statement for any run whose path bits stay 0/1).
 - `published_net_solves_maze` (`Final.lean`): the published embedding tables give the initial state
   (`embed_eq`), and the published readout picks the right token in every cell.
+- `path_only_start` and `published_net_unreachable` (`Unreachable.lean`): if the start is never reached, its
+  pointers are never set, so no cell ever joins the path and the readout reproduces the input maze.
 
 The float64 evidence (`python/check_exactness.py`) covers sizes 7, 9, 11 and 15, with 3 random mazes
 each (seeds 0–2), all solved correctly against the independent BFS reference:
@@ -130,7 +144,7 @@ each (seeds 0–2), all solved correctly against the independent BFS reference:
 
 The refinement check uses sizes 7, 9, 11 and 13 with seeds 0–4. The deterministic checks in
 `python/boundary_check.py` cover two equally short paths from a corner, disconnected endpoints
-outside the theorem's hypotheses, and the position encoding at row and column 127.
+(the case `published_net_unreachable` proves), and the position encoding at row and column 127.
 At size 128 they also check the four heads' winning keys and score gaps at the four corners and
 at (64, 64), against all 16,384 keys. This evaluates attention scores without running the full recurrence.
 
@@ -154,8 +168,9 @@ For the maze configuration, `forward` sums the three embedding fields and repeat
 then reads logits at every cell. In `layer`, the output projection is added to the residual before
 the ReLU MLP, which also has a residual addition. The normalized softmax in the real model equals
 the max-shifted formula in exact arithmetic. The exporter and the forward-pass transcription are
-part of the trust base. The independent NumPy implementation uses dense matrices, so identical
-floating-point operation order with the sparse upstream runner has not been established.
+part of the trust base. The independent NumPy implementation uses dense matrices and the upstream
+runner sparse ones; `python/upstream_crosscheck.py` finds the two bitwise identical on the mazes it
+runs, but identical results on every input are not established.
 
 The float64 analysis in `python/score_roundoff.py` bounds the score error by `1e-7`
 for every pair of cells through side 128. It reconstructs the stored query coefficients as
