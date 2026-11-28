@@ -4,7 +4,12 @@ Machine-checked proofs, in Lean 4, about the looped transformers that Claude han
 [Looped Weight-Space Programming](https://mbzuai-oryx.github.io/LoopedWSP/) (Elsayed et al., MBZUAI, 2026).
 
 The upstream work shows the maze transformer solving mazes far larger than it was checked on, but that evidence
-comes from tests. This project replaces "tested up to 100×100" with a proof.
+comes from tests. This project replaces "tested up to 100×100" with a proof, **in exact real arithmetic**.
+
+> **Read this first: the proof is not about float64.** The theorem is about the published weights computed with
+> exact real numbers. The network as it actually runs, in float64, is **measured, not proved**. Part of the
+> rounding error (the attention scores) is bounded; the rest is open. See
+> [What this does and does not show](#what-this-does-and-does-not-show).
 
 **Main theorem** (`published_net_solves_maze`, `lean/VerifiedLoopedWSP/Final.lean`). Take any `n × n` maze with
 `n ≤ 128`, one start, one goal and a reachable start, encoded by the published embedding tables. The published
@@ -13,11 +18,56 @@ uses. Then every cell's readout strictly prefers the right token: `#` on walls, 
 exactly on a shortest path from start to goal, and blank elsewhere. No `sorry`; only Lean's standard axioms
 (`propext`, `Classical.choice`, `Quot.sound`).
 
-Scope:
-- Exact real arithmetic. The query weights are taken as exact multiples of `100·√8`; the published float64
-  entries are roundings of these. float64 is measured, not proved.
-- `n ≤ 128` comes from the embedding table size. The looped block is proved for `n² ≤ 2^90` given its position
-  encoding.
+## What this does and does not show
+
+**What is proved.** For every square maze with side `n ≤ 128`, one start, one goal and a reachable start, the
+published weights, run with exact real arithmetic and real softmax over all `n²` cells, mark exactly a shortest
+path after the `2n²` loops LoopedWSP uses. Lean checks every step; only its standard axioms are used.
+
+**Limitations, stated plainly:**
+
+1. **float64 is not proved.** The query weights are treated as exact multiples of `100·√8`, of which the published
+   float64 values are roundings. What exists for float64:
+   - a rational error analysis (`python/score_roundoff.py`, checked by Python, not Lean) bounding the attention
+     score error by `1e-7` under a binary64 round-to-nearest model;
+   - a Lean theorem (`perturbed_softmax_avg_close`) that attention still works if score errors stay within `1/2`;
+   - measurements: float64 runs on sizes 7–15 stay exactly integral after every loop and solve every maze tried.
+
+   Rounding in the softmax itself (max subtraction, `exp`, normalization), the weighted sum and the MLP is not
+   covered. Spec2Weights ([arXiv 2611.34711](https://arxiv.org/abs/2611.34711)) certifies float32 execution for
+   its networks, which this project does not do.
+
+2. **Why 128.** The limit comes from the published network, not from the proof. Its row and column embedding
+   tables have 128 entries, so it cannot represent a wider maze. The looped block itself is proved for up to
+   `2^90` cells given its position encoding. A larger maze would need larger tables, that is, a different network.
+
+3. **Only the stated mazes.** Square grids, exactly one start and one goal, and the start reachable from the goal.
+   Unreachable goals and non-square grids are outside the theorem (`python/boundary_check.py` exercises
+   disconnected endpoints numerically only).
+
+4. **Trust base.** Lean checks the proof, but two pieces sit outside it:
+   - `python/export_lean.py` translates `maze.npz` into `Weights.lean`. The reproduction script checks the
+     archive's SHA-256, regenerates the file and compares it byte for byte, and the exporter compares every
+     array exactly. The exporter itself is still trusted.
+   - The forward pass (embedding sum, residual attention, residual ReLU MLP, readout) is transcribed by hand
+     from the pinned upstream
+     [`run.py`](https://github.com/mbzuai-oryx/LoopedWSP/blob/2752cd9f2d2e1e3e30e6686b3dbc23d8bcab875c/weights/run.py).
+     It is short enough to review, but it is trusted.
+
+5. **One network, one task.** The maze is a known algorithm (breadth-first search) on a toy task. The point is
+   the method: an AI-written network, a proof that covers every maze size the network supports, and a checker
+   anyone can run. Parts transfer (the graph-level wave proof in Layer A, the softmax lemmas); the per-neuron MLP
+   theorems are specific to these weights and would have to be redone for another network.
+
+6. **How it was made.** The Lean formalization was written with substantial help from Claude Opus 5.5, and
+   reproduction checks with GPT-6.2 Sol (see [License and credit](#license-and-credit)). The proof's validity does not
+   depend on who wrote it: `lake build` checks every step, and anyone can rerun it.
+
+**Related work, briefly.** Huang (2026) proves LLM-written transformers correct in Lean on *fixed finite* input
+domains. Spec2Weights certifies LLM-written networks with SMT and induction up to stated bounds, including
+float32 execution, without a proof assistant. As far as we know, this is the first machine-checked proof that a
+*looped* LLM-written transformer is correct for every input size it supports, tied to an algorithm proved
+correct on arbitrary graphs. It is a narrow result: one network, exact arithmetic.
 
 ## Status
 
